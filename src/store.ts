@@ -1,8 +1,40 @@
 import { create } from "zustand";
+import { User } from "firebase/auth";
+import { doc, setDoc, deleteDoc } from "firebase/firestore";
+import { auth, db, handleFirestoreError, OperationType } from "./firebase";
 import { VirtualFile, PlanItem, ToolItem, MemoryVector, ChatMessage, AgentOperation, AgentPermission, AgentCredential } from "./types";
 import { initialFiles, initialPlan, defaultTools, defaultVectors } from "./mockData";
 
+// Hardened CRUD helper proxies for syncing with Firestore (when signed in)
+async function saveDocIfAuthenticated(collectionName: string, id: string, data: any) {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `users/${user.uid}/${collectionName}/${id}`;
+  try {
+    await setDoc(doc(db, "users", user.uid, collectionName, id), data);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+async function deleteDocIfAuthenticated(collectionName: string, id: string) {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `users/${user.uid}/${collectionName}/${id}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, collectionName, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 interface FluxStore {
+  // Firebase State Coordinates
+  user: User | null;
+  syncStatus: "idle" | "syncing" | "synced" | "error";
+  setUser: (user: User | null) => void;
+  setSyncStatus: (status: "idle" | "syncing" | "synced" | "error") => void;
+
   // Global State Buffers
   files: VirtualFile[];
   activePath: string;
@@ -29,10 +61,10 @@ interface FluxStore {
   setTools: (tools: ToolItem[]) => void;
   setVectors: (vectors: MemoryVector[]) => void;
   setPermissions: (permissions: AgentPermission[]) => void;
-  togglePermission: (agentId: string, type: "fileSystemAccess" | "terminalAccess" | "externalAPIAccess") => void;
-  revokeCredential: (id: string) => void;
-  regenerateCredential: (id: string) => void;
-  addCredential: (agentId: string, serviceName: string, tokenValue: string) => void;
+  togglePermission: (agentId: string, type: "fileSystemAccess" | "terminalAccess" | "externalAPIAccess") => Promise<void>;
+  revokeCredential: (id: string) => Promise<void>;
+  regenerateCredential: (id: string) => Promise<void>;
+  addCredential: (agentId: string, serviceName: string, tokenValue: string) => Promise<void>;
   setEditorContent: (content: string) => void;
   setLogs: (logs: string[] | ((prev: string[]) => string[])) => void;
   addLog: (log: string) => void;
@@ -45,19 +77,25 @@ interface FluxStore {
 
   // Domain Actions
   fetchApiConfig: () => Promise<void>;
-  saveActiveFile: () => void;
-  createFile: (path: string) => boolean;
-  deleteFile: (path: string) => void;
-  togglePlanStatus: (id: string) => void;
-  addTask: (label: string, priority: "low" | "medium" | "high") => void;
-  deleteTask: (id: string) => void;
-  toggleToolStatus: (id: string) => void;
+  saveActiveFile: () => Promise<void>;
+  createFile: (path: string) => Promise<boolean>;
+  deleteFile: (path: string) => Promise<void>;
+  togglePlanStatus: (id: string) => Promise<void>;
+  addTask: (label: string, priority: "low" | "medium" | "high") => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
+  toggleToolStatus: (id: string) => Promise<void>;
   refreshToolPings: () => void;
   resetWorkspace: () => void;
   executePrompt: (suggestedText?: string) => Promise<void>;
 }
 
 export const useFluxStore = create<FluxStore>((set, get) => ({
+  // Firebase Initial States and Actions
+  user: null,
+  syncStatus: "idle",
+  setUser: (user) => set({ user }),
+  setSyncStatus: (syncStatus) => set({ syncStatus }),
+
   // Initial states
   files: initialFiles,
   activePath: "src/index.js",
@@ -178,7 +216,7 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
   setTools: (tools) => set({ tools }),
   setVectors: (vectors) => set({ vectors }),
   setPermissions: (permissions) => set({ permissions }),
-  togglePermission: (agentId, type) => {
+  togglePermission: async (agentId, type) => {
     const updated = get().permissions.map((p) =>
       p.id === agentId ? { ...p, [type]: !p[type] } : p
     );
@@ -192,8 +230,12 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] SECURITY_ROOT: Updated policies for agent [${agentId}] - set ${type} to ${nextVal.toString().toUpperCase()}`
       ]
     });
+    const targetPerm = updated.find((p) => p.id === agentId);
+    if (targetPerm) {
+      await saveDocIfAuthenticated("permissions", agentId, targetPerm);
+    }
   },
-  revokeCredential: (id) => {
+  revokeCredential: async (id) => {
     const updated = get().credentials.map((c) =>
       c.id === id ? { ...c, status: "revoked" as const } : c
     );
@@ -206,8 +248,12 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] SECURITY_ROOT: Revoked token for security service: ${cred ? cred.serviceName : id}`
       ]
     });
+    const targetCred = updated.find((c) => c.id === id);
+    if (targetCred) {
+      await saveDocIfAuthenticated("credentials", id, targetCred);
+    }
   },
-  regenerateCredential: (id) => {
+  regenerateCredential: async (id) => {
     const randomHex = () => Math.random().toString(16).substring(2, 10);
     const updated = get().credentials.map((c) => {
       if (c.id === id) {
@@ -230,8 +276,12 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] SECURITY_ROOT: Regenerated token for ${cred ? cred.agentName : id} (${cred ? cred.serviceName : ""})`
       ]
     });
+    const targetCred = updated.find((c) => c.id === id);
+    if (targetCred) {
+      await saveDocIfAuthenticated("credentials", id, targetCred);
+    }
   },
-  addCredential: (agentId, serviceName, tokenValue) => {
+  addCredential: async (agentId, serviceName, tokenValue) => {
     const timestamp = new Date().toLocaleTimeString();
     const agent = get().permissions.find((p) => p.id === agentId);
     if (!agent) return;
@@ -251,6 +301,7 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] SECURITY_ROOT: Registered fresh credentials [${serviceName}] for ${agent.name}.`
       ]
     });
+    await saveDocIfAuthenticated("credentials", newCred.id, newCred);
   },
   setEditorContent: (editorContent) => set({ editorContent }),
   setLogs: (updater) => set((state) => ({ 
@@ -283,7 +334,7 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
   },
 
   // Save active codebase changes
-  saveActiveFile: () => {
+  saveActiveFile: async () => {
     const { activePath, editorContent, files } = get();
     const updatedFiles = files.map((f) =>
       f.path === activePath ? { ...f, content: editorContent } : f
@@ -297,10 +348,20 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] FILE_AGENT: Force-saved manual edit modifications inside ${activePath}. (${editorContent.length} bytes)`
       ]
     });
+
+    const file = updatedFiles.find((f) => f.path === activePath);
+    if (file) {
+      const docId = activePath.replace(/\//g, "_");
+      await saveDocIfAuthenticated("files", docId, {
+        path: file.path,
+        content: file.content,
+        language: file.language
+      });
+    }
   },
 
   // Create virtual layout item
-  createFile: (path) => {
+  createFile: async (path) => {
     const { files } = get();
     if (files.some((f) => f.path === path)) {
       return false;
@@ -322,11 +383,14 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] FILE_AGENT: Created new workspace layout object at ${path}`
       ]
     });
+
+    const docId = path.replace(/\//g, "_");
+    await saveDocIfAuthenticated("files", docId, newFile);
     return true;
   },
 
   // Drop virtual layout element
-  deleteFile: (path) => {
+  deleteFile: async (path) => {
     const { files, activePath } = get();
     if (files.length <= 1) return;
     const filtered = files.filter((f) => f.path !== path);
@@ -346,10 +410,13 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] FILE_AGENT: Discarded virtual buffer ${path}`
       ]
     });
+
+    const docId = path.replace(/\//g, "_");
+    await deleteDocIfAuthenticated("files", docId);
   },
 
   // Cycle todo tasks states
-  togglePlanStatus: (id) => {
+  togglePlanStatus: async (id) => {
     const updatedPlan = get().plan.map((item) => {
       if (item.id === id) {
         const statuses: ("pending" | "in-progress" | "done")[] = [
@@ -364,25 +431,39 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
       return item;
     });
     set({ plan: updatedPlan });
+
+    const targetItem = updatedPlan.find((item) => item.id === id);
+    if (targetItem) {
+      await saveDocIfAuthenticated("plan", id, {
+        id: targetItem.id,
+        label: targetItem.label,
+        status: targetItem.status,
+        priority: targetItem.priority,
+        createdAt: new Date().toISOString()
+      });
+    }
   },
 
   // Task creators
-  addTask: (label, priority) => {
-    const newTask: PlanItem = {
+  addTask: async (label, priority) => {
+    const newTask: PlanItem & { createdAt: string } = {
       id: `task-${Date.now()}`,
       label,
       status: "pending",
       priority,
+      createdAt: new Date().toISOString(),
     };
     set({ plan: [newTask, ...get().plan] });
+    await saveDocIfAuthenticated("plan", newTask.id, newTask);
   },
 
-  deleteTask: (id) => {
+  deleteTask: async (id) => {
     set({ plan: get().plan.filter((item) => item.id !== id) });
+    await deleteDocIfAuthenticated("plan", id);
   },
 
   // Diagnostics items actions
-  toggleToolStatus: (id) => {
+  toggleToolStatus: async (id) => {
     const updatedTools = get().tools.map((tool) => {
       if (tool.id === id) {
         const statusOrder: ("connected" | "configured" | "idle" | "disconnected")[] = [
@@ -398,6 +479,11 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
       return tool;
     });
     set({ tools: updatedTools });
+
+    const targetTool = updatedTools.find((t) => t.id === id);
+    if (targetTool) {
+      await saveDocIfAuthenticated("tools", id, targetTool);
+    }
   },
 
   refreshToolPings: () => {
@@ -553,6 +639,13 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
         `[${timestamp}] SECURITY_ROOT: Auditing agent credentials and outbound gate policies...`,
       ]
     }));
+
+    await saveDocIfAuthenticated("chatMessages", userMsgId, {
+      id: userMsgId,
+      sender: "user",
+      text: textToSend,
+      timestamp,
+    });
 
     // 1. Outbound API connection policy audit
     const routerPerm = get().permissions.find((p) => p.id === "llm-router");
@@ -736,12 +829,13 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
       }
 
       // Final success apply
+      const agentMsgId = `agent-${Date.now()}`;
       set((state) => ({
         plan: updatedPlan && updatedPlan.length ? updatedPlan : state.plan,
         chatMessages: [
           ...state.chatMessages,
           {
-            id: `agent-${Date.now()}`,
+            id: agentMsgId,
             sender: "agent",
             text: finalReply,
             timestamp: new Date().toLocaleTimeString(),
@@ -754,6 +848,56 @@ export const useFluxStore = create<FluxStore>((set, get) => ({
           `[${new Date().toLocaleTimeString()}] FLUX_SYSTEM: Simulated collaboration cycle completed successfully.`
         ]
       }));
+
+      // Synchronize results to Firebase
+      await saveDocIfAuthenticated("chatMessages", agentMsgId, {
+        id: agentMsgId,
+        sender: "agent",
+        text: finalReply,
+        timestamp: new Date().toLocaleTimeString()
+      });
+
+      // Synchronize modified virtual code files
+      const latestFiles = get().files;
+      for (const file of latestFiles) {
+        const docId = file.path.replace(/\//g, "_");
+        await saveDocIfAuthenticated("files", docId, file);
+      }
+
+      // Synchronize updated semantic vector memory blocks
+      const latestVectors = get().vectors;
+      for (const vec of latestVectors) {
+        await saveDocIfAuthenticated("vectors", vec.id, {
+          id: vec.id,
+          text: vec.content,
+          agentId: "memory-agent",
+          timestamp: new Date().toLocaleTimeString(),
+          score: vec.similarity
+        });
+      }
+
+      // Synchronize current developer plan
+      const latestPlan = get().plan;
+      for (const item of latestPlan) {
+        await saveDocIfAuthenticated("plan", item.id, {
+          id: item.id,
+          label: item.label,
+          status: item.status,
+          priority: item.priority,
+          createdAt: new Date().toISOString()
+        });
+      }
+
+      // Synchronize new orchestration logging line
+      const latestLogs = get().logs;
+      const recentLogLine = latestLogs[latestLogs.length - 1];
+      if (recentLogLine) {
+        const logId = `log-evt-${Date.now()}`;
+        await saveDocIfAuthenticated("logs", logId, {
+          text: recentLogLine,
+          timestamp: new Date().toLocaleTimeString()
+        });
+      }
 
     } catch (err: any) {
       console.error(err);

@@ -217,15 +217,32 @@ export default function AgentPermissions() {
                     
                     {/* File system access toggle checkbox */}
                     <label 
-                      className="flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-colors cursor-pointer select-none"
+                      className="relative flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-all cursor-pointer select-none group"
                       id={`lbl-fs-${agent.id}`}
                     >
+                      {/* Tooltip */}
+                      <div className="absolute left-2 right-2 bottom-full mb-2 bg-[#1E2228] border border-[#2D3139] text-zinc-300 rounded-lg p-3 shadow-2xl z-50 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 translate-y-1 group-hover:translate-y-0 text-left leading-relaxed">
+                        <div className="text-[9px] font-bold tracking-wider text-emerald-400 uppercase font-mono mb-1 flex items-center gap-1">
+                          <HardDrive className="w-3 h-3" />
+                          <span>File System Privileges</span>
+                        </div>
+                        <p className="text-[10px] text-zinc-200">
+                          Grants authority to read, write, edit, and create files/directories inside the workspace codebase sandbox. Crucial for agent automated edits.
+                        </p>
+                        <div className="mt-1.5 text-[9px] text-zinc-400 border-t border-[#2A2D35]/70 pt-1.5 font-mono leading-normal">
+                          <span className="text-amber-400 font-bold">SECURITY RISKS:</span> Restricted values enforce write isolation policies to prevent untrusted codebase degradation.
+                        </div>
+                      </div>
+
                       <div className="flex items-center gap-2 text-[11px] text-zinc-350">
                         <HardDrive className={`w-3.5 h-3.5 ${agent.fileSystemAccess ? "text-emerald-400" : "text-zinc-500"}`} />
-                        <span className="font-medium">File System</span>
+                        <span className="font-medium flex items-center gap-1.5">
+                          File System
+                          <Info className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 transition-colors" />
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-mono uppercase font-semibold ${agent.fileSystemAccess ? "text-emerald-400" : "text-zinc-500"}`}>
+                      <div className="flex items-center gap-2 font-mono">
+                        <span className={`text-[10px] uppercase font-semibold ${agent.fileSystemAccess ? "text-emerald-400" : "text-zinc-500"}`}>
                           {agent.fileSystemAccess ? "Allow" : "Deny"}
                         </span>
                         <input
@@ -239,15 +256,32 @@ export default function AgentPermissions() {
 
                     {/* Terminal cli access toggle checkbox */}
                     <label 
-                      className="flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-colors cursor-pointer select-none"
+                      className="relative flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-all cursor-pointer select-none group"
                       id={`lbl-term-${agent.id}`}
                     >
+                      {/* Tooltip */}
+                      <div className="absolute left-2 right-2 bottom-full mb-2 bg-[#1E2228] border border-[#2D3139] text-zinc-300 rounded-lg p-3 shadow-2xl z-50 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 translate-y-1 group-hover:translate-y-0 text-left leading-relaxed">
+                        <div className="text-[9px] font-bold tracking-wider text-indigo-400 uppercase font-mono mb-1 flex items-center gap-1">
+                          <Terminal className="w-3 h-3" />
+                          <span>Terminal Shell Privileges</span>
+                        </div>
+                        <p className="text-[10px] text-zinc-200">
+                          Authorizes the agent to execute shell commands, run test suites, check builds, install dependencies, and manipulate binary configurations.
+                        </p>
+                        <div className="mt-1.5 text-[9px] text-zinc-400 border-t border-[#2A2D35]/70 pt-1.5 font-mono leading-normal">
+                          <span className="text-rose-400 font-bold">SECURITY RISKS:</span> CRITICAL. Allows execution of commands on system containers. Denying this limits the agent to pure static mock analysis.
+                        </div>
+                      </div>
+
                       <div className="flex items-center gap-2 text-[11px] text-zinc-350">
                         <Terminal className={`w-3.5 h-3.5 ${agent.terminalAccess ? "text-indigo-400" : "text-zinc-500"}`} />
-                        <span className="font-medium">Terminal CLIs</span>
+                        <span className="font-medium flex items-center gap-1.5">
+                          Terminal CLIs
+                          <Info className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 transition-colors" />
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-mono uppercase font-semibold ${agent.terminalAccess ? "text-indigo-400" : "text-zinc-500"}`}>
+                      <div className="flex items-center gap-2 font-mono">
+                        <span className={`text-[10px] uppercase font-semibold ${agent.terminalAccess ? "text-indigo-400" : "text-zinc-500"}`}>
                           {agent.terminalAccess ? "Allow" : "Deny"}
                         </span>
                         <input
@@ -261,15 +295,32 @@ export default function AgentPermissions() {
 
                     {/* External API Access */}
                     <label 
-                      className="flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-colors cursor-pointer select-none"
+                      className="relative flex items-center justify-between p-2 rounded-lg bg-[#16191E]/50 hover:bg-[#1E2228]/50 border border-transparent hover:border-[#2A2D35]/60 transition-all cursor-pointer select-none group"
                       id={`lbl-api-${agent.id}`}
                     >
+                      {/* Tooltip */}
+                      <div className="absolute left-2 right-2 bottom-full mb-2 bg-[#1E2228] border border-[#2D3139] text-zinc-300 rounded-lg p-3 shadow-2xl z-50 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 translate-y-1 group-hover:translate-y-0 text-left leading-relaxed">
+                        <div className="text-[9px] font-bold tracking-wider text-pink-400 uppercase font-mono mb-1 flex items-center gap-1">
+                          <Network className="w-3 h-3" />
+                          <span>Outbound Network API Privileges</span>
+                        </div>
+                        <p className="text-[10px] text-zinc-200">
+                          Permits outbound HTTP requests to configure remote APIs, synchronize credentials, and call central intelligence or model routers.
+                        </p>
+                        <div className="mt-1.5 text-[9px] text-zinc-400 border-t border-[#2A2D35]/70 pt-1.5 font-mono leading-normal">
+                          <span className="text-[#6366F1] font-bold">SECURITY RISKS:</span> Enforced deny flags block external data leaking vectors, ensuring offline sandboxing constraints.
+                        </div>
+                      </div>
+
                       <div className="flex items-center gap-2 text-[11px] text-zinc-350">
                         <Network className={`w-3.5 h-3.5 ${agent.externalAPIAccess ? "text-pink-400" : "text-zinc-500"}`} />
-                        <span className="font-medium">External APIs</span>
+                        <span className="font-medium flex items-center gap-1.5">
+                          External APIs
+                          <Info className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 transition-colors" />
+                        </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-mono uppercase font-semibold ${agent.externalAPIAccess ? "text-pink-400" : "text-zinc-500"}`}>
+                      <div className="flex items-center gap-2 font-mono">
+                        <span className={`text-[10px] uppercase font-semibold ${agent.externalAPIAccess ? "text-pink-400" : "text-zinc-500"}`}>
                           {agent.externalAPIAccess ? "Allow" : "Deny"}
                         </span>
                         <input

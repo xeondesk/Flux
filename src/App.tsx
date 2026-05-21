@@ -30,6 +30,8 @@ import PlanningEngine from "./components/PlanningEngine";
 import ToolEcosystem from "./components/ToolEcosystem";
 import AgentPermissions from "./components/AgentPermissions";
 import { useFluxStore } from "./store";
+import { signInWithGoogle, logOut } from "./firebase";
+import { FirebaseSync } from "./firebaseSync";
 
 export default function App() {
   const files = useFluxStore((s) => s.files);
@@ -46,6 +48,24 @@ export default function App() {
   const isOrchestrating = useFluxStore((s) => s.isOrchestrating);
   const currentRunningOp = useFluxStore((s) => s.currentRunningOp);
   const apiConfig = useFluxStore((s) => s.apiConfig);
+  const user = useFluxStore((s) => s.user);
+  const syncStatus = useFluxStore((s) => s.syncStatus);
+
+  const [authError, setAuthError] = React.useState<string | null>(null);
+
+  const handleSignInWithGoogle = async () => {
+    try {
+      setAuthError(null);
+      await signInWithGoogle();
+    } catch (err: any) {
+      console.error("Sign-In failure caught:", err);
+      if (err && (err.code === "auth/popup-blocked" || err.message?.includes("popup-blocked") || err.message?.includes("popup blocked"))) {
+        setAuthError("popup-blocked");
+      } else {
+        setAuthError(err?.message || String(err));
+      }
+    }
+  };
 
   const setEditorContent = useFluxStore((s) => s.setEditorContent);
   const setPromptInput = useFluxStore((s) => s.setPromptInput);
@@ -73,8 +93,8 @@ export default function App() {
     saveActiveFile();
   };
 
-  const handleCreateFile = (path: string) => {
-    const success = createFile(path);
+  const handleCreateFile = async (path: string) => {
+    const success = await createFile(path);
     if (!success) {
       alert("File already exists in virtual cache.");
     }
@@ -114,6 +134,68 @@ export default function App() {
 
   return (
     <div className="w-full min-h-screen bg-[#0F1115] text-[#E1E4E8] font-sans flex overflow-hidden selection:bg-indigo-500/30 select-none" id="flux-ide-root">
+      <FirebaseSync />
+
+      {/* Authentication Error / Popup Blocked Modal */}
+      {authError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 text-sans" id="auth-error-modal">
+          <div className="w-full max-w-md bg-[#16191E] border border-[#2A2D35] rounded-xl shadow-2xl shadow-black overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200" id="auth-error-card">
+            <div className="p-6 border-b border-[#2A2D35] flex items-start gap-3.5" id="auth-error-header">
+              <div className="p-2.5 bg-amber-500/10 text-amber-500 rounded-lg shrink-0" id="auth-error-icon-box">
+                <AlertCircle className="w-6 h-6" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-zinc-100 font-bold text-base tracking-tight">
+                  {authError === "popup-blocked" ? "Sign-In Pop-Up Blocked" : "Authentication Alert"}
+                </h3>
+                <p className="text-[#6366F1] font-mono text-[9px] font-bold uppercase tracking-widest mt-0.5">
+                  CRITICAL PREVIEW GATEWAY
+                </p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs leading-relaxed text-zinc-300" id="auth-error-body">
+              {authError === "popup-blocked" ? (
+                <>
+                  <p>
+                    Your web browser blocked the Google Sign-In popup window. This is standard security behavior for applications running inside sandboxed Developer Preview iFrames.
+                  </p>
+                  <div className="space-y-2.5 bg-[#0F1115] border border-[#2A2D35] rounded-lg p-3.5" id="auth-recovery-steps">
+                    <span className="font-bold text-zinc-200 block text-[11px] uppercase tracking-wider font-mono">
+                      How to sign in successfully:
+                    </span>
+                    <ol className="list-decimal list-inside space-y-1.5 text-zinc-400">
+                      <li>
+                        Look at the <strong className="text-zinc-200">toolbar above this preview panel</strong> in the AI Studio editor.
+                      </li>
+                      <li>
+                        Click the <strong className="text-zinc-200">"Open in New Tab"</strong> button (represented by an arrow launching out of a box icon).
+                      </li>
+                      <li>
+                        In the new browser tab where popups are fully permitted, click the <strong className="text-zinc-200">Cloud Save</strong> button to sign in safely!
+                      </li>
+                    </ol>
+                  </div>
+                </>
+              ) : (
+                <p>
+                  An unexpected Firebase Authentication error occurred: <code className="block mt-2 p-2 bg-zinc-900 rounded border border-zinc-800 font-mono text-rose-400 break-all">{authError}</code>
+                </p>
+              )}
+            </div>
+
+            <div className="px-6 py-4 bg-[#0F1115] border-t border-[#2A2D35] flex justify-end gap-2.5" id="auth-error-footer">
+              <button
+                onClick={() => setAuthError(null)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold rounded-md transition-all cursor-pointer shadow-md shadow-indigo-600/10"
+                id="btn-dismiss-auth-error"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* LEFT NAVIGATION RAIL */}
       <nav className="w-64 border-r border-[#2A2D35] bg-[#16191E] flex flex-col flex-shrink-0" id="flux-nav-rail">
@@ -278,7 +360,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <button
               onClick={handleResetWorkspace}
               className="px-3 py-1.5 bg-[#1E2228] border border-[#2A2D35] text-xs font-semibold rounded hover:bg-[#252a32] hover:text-white hover:border-[#353942] transition-all cursor-pointer flex items-center gap-2"
@@ -292,13 +374,93 @@ export default function App() {
               href="https://ai.studio/build"
               target="_blank"
               rel="noopener noreferrer"
-              className="p-1.5 bg-indigo-950/30 text-indigo-400 border border-indigo-900 rounded hover:bg-indigo-900/40 transition-all font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
+              className="p-1.5 bg-[#1E2228] border border-[#2A2D35] text-slate-400 hover:text-white rounded hover:bg-[#252a32] transition-all font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1"
               id="top-aistudio-hub-link"
             >
-              AI Studio Build <ExternalLink className="w-3 h-3" />
+              Hub <ExternalLink className="w-3 h-3" />
             </a>
+
+            {/* Firebase Google Auth & Secure Cloud Sync Portal */}
+            <div className="flex items-center gap-3 border-l border-[#2A2D35] pl-4 ml-1">
+              {user ? (
+                <div className="flex items-center gap-3.5">
+                  <div className="flex flex-col text-right hidden sm:flex">
+                    <span className="text-[11px] text-zinc-200 font-semibold truncate max-w-[110px]" title={user.email || ""}>
+                      {user.displayName || user.email?.split("@")[0]}
+                    </span>
+                    <span className="text-[9px] font-mono leading-none">
+                      {syncStatus === "synced" ? (
+                        <span className="text-emerald-400 font-bold flex items-center gap-1 justify-end">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                          Cloud Synced
+                        </span>
+                      ) : syncStatus === "syncing" ? (
+                        <span className="text-amber-400 font-bold flex items-center gap-1 justify-end">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce"></span>
+                          Syncing...
+                        </span>
+                      ) : syncStatus === "error" ? (
+                        <span className="text-rose-400 font-bold flex items-center gap-1 justify-end">
+                          ■ Sync Error
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 font-medium">Local Mock</span>
+                      )}
+                    </span>
+                  </div>
+                  
+                  {/* Google Custom Avatar Profile Button */}
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt="User Avatar"
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-full border border-zinc-600/40 shadow shadow-indigo-500/10 hover:scale-105 transition-all"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-full bg-indigo-600 font-bold text-white text-xs flex items-center justify-center border border-[#2A2D35]">
+                      {user.email?.substring(0, 1).toUpperCase()}
+                    </div>
+                  )}
+
+                  <button
+                    onClick={logOut}
+                    className="px-2.5 py-1.5 bg-[#2A1616] hover:bg-[#3E1A1A] text-rose-400 border border-[#4E2222] text-[10px] font-bold uppercase tracking-wider rounded transition-all cursor-pointer"
+                    id="btn-firebase-signout"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={handleSignInWithGoogle}
+                  className="px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs rounded transition-all cursor-pointer flex items-center gap-1.5 shadow-md shadow-indigo-600/10 active:scale-95 border border-indigo-500/30"
+                  id="btn-firebase-signin"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-200" />
+                  Cloud Save
+                </button>
+              )}
+            </div>
           </div>
         </header>
+
+        {/* Dynamic Authentication Sync Ribbon */}
+        {!user && (
+          <div className="bg-amber-500/5 border-b border-[#2A2D35] px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-zinc-300" id="auth-warning-banner">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500 shrink-0 animate-pulse" />
+              <span>You are viewing a <strong className="font-semibold text-zinc-100">Local Sandbox Mode</strong> workspace. Sign in with Google to enable automatic real-time cloud backup of all files and task lists.</span>
+            </div>
+            <button
+              onClick={handleSignInWithGoogle}
+              className="text-amber-400 hover:text-white font-bold flex items-center gap-1.5 transition-all bg-amber-500/10 hover:bg-amber-500/20 active:scale-95 px-3 py-1.5 rounded border border-amber-500/30 text-[10px] uppercase font-mono tracking-wider cursor-pointer self-start sm:self-auto shrink-0"
+              id="banner-btn-signin"
+            >
+              Sign In with Google
+            </button>
+          </div>
+        )}
 
         {/* WORKSPACE BENTO GRID WORK BENCH */}
         <div className="flex-1 overflow-hidden grid grid-cols-12 p-5 gap-5" id="workbench-grid-layout">
